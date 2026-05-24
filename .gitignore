@@ -1,0 +1,14 @@
+.venv/
+.venv_fixed/
+.vscode/
+__pycache__/
+*.py[cod]
+*.log
+analysis_log*.json
+static/outputs/
+data/uploads/
+data/training/unlabeled/
+*.pkl
+*.h5
+*.joblib
+new_chart.png

@@ -1,0 +1,1224 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>APEX ALPHA Scalping - AI Trading Platform</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <div class="hero-content">
+        <p class="eyebrow">Advanced AI Trading Platform</p>
+        <h1>APEX ALPHA Scalping</h1>
+        <p class="subtitle">Real-time chart analysis, AI-powered entry detection, and automated training.</p>
+      </div>
+    </header>
+
+    <div class="content">
+    {% if error %}
+      <div class="banner error">{{ error }}</div>
+    {% endif %}
+
+    {% if result %}
+      <div class="banner success">Entry probability level: {{ result }}</div>
+    {% endif %}
+
+    {% if train_message %}
+      <div class="banner info">{{ train_message }}</div>
+    {% endif %}
+
+    <section class="card">
+      <h2>Analyze Screenshots</h2>
+      <div class="upload-container">
+        <div class="drag-drop-zone" id="drag-drop-zone">
+          <div class="upload-icon">📤</div>
+          <h3>Drag & Drop Charts Here</h3>
+          <p>or click to select up to 3 images</p>
+          <input 
+            type="file" 
+            id="file-input" 
+            name="screenshot" 
+            accept="image/*" 
+            multiple
+            style="display: none;"
+            onchange="if(selectedFiles.length >= MAX_FILES) this.disabled = true;"
+          >
+        </div>
+        
+        <div id="uploads-grid" class="uploads-grid"></div>
+        
+        <div id="upload-actions" class="upload-actions" style="display: none;">
+          <textarea id="analysis-notes" placeholder="Enter notes/confluence for the analysis..."></textarea>
+          <button type="button" id="clear-uploads" class="btn-secondary">Clear All</button>
+          <button type="button" id="analyze-all" class="btn-primary">Analyze Selected</button>
+        </div>
+      </div>
+
+      <div id="analysis-result" class="preview" style="display: none;">
+        <div class="analysis-result-shell">
+          <div>
+            <h3 id="result-header"></h3>
+            <p id="result-meta" class="muted" style="display: none;"></p>
+          </div>
+          <span id="result-training-badge" class="result-training-badge" style="display: none;">Rate in Backtrack before training upload</span>
+        </div>
+        <div id="analysis-confluence" class="analysis-confluence" style="display: none;">
+          <h4>Confluence Used For This Trade Plot</h4>
+          <p id="analysis-confluence-summary" class="muted" style="display: none;"></p>
+          <div id="analysis-confluence-list" class="analysis-confluence-list"></div>
+        </div>
+        <img id="result-image" src="" alt="Analysis output">
+        <div id="analysis-results-grid" class="analysis-results-grid" style="display: none;"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Multi-Timeframe Analysis</h2>
+      <p>Upload lower and higher timeframe screenshots to align structure bias and refine trade setups.</p>
+      <button type="button" id="mtf-toggle" class="btn-primary">Open Multi-Timeframe Upload</button>
+      <div id="mtf-panel" class="mtf-panel" style="display: none;">
+        <label class="field">
+          <span>Lower timeframe (LTF) chart</span>
+          <input type="file" id="mtf-ltf" accept="image/*">
+        </label>
+        <label class="field">
+          <span>Higher timeframe (HTF) chart</span>
+          <input type="file" id="mtf-htf" accept="image/*">
+        </label>
+        <div class="mtf-actions">
+          <button type="button" id="mtf-run" class="btn-primary">Analyze Multi-Timeframe</button>
+          <button type="button" id="mtf-clear" class="btn-secondary">Clear</button>
+        </div>
+        <p id="mtf-status" class="muted" style="display: none;"></p>
+      </div>
+    </section>
+
+    <section class="card">
+        <h2>Backtrack Data</h2>
+        <p>Review and study all of your past analyses to improve your trading strategy.</p>
+        <a href="{{ url_for('backtrack') }}" class="btn-primary" style="text-decoration: none; text-align: center;">View Backtrack Data</a>
+    </section>
+
+
+    <section class="card">
+      <h2>Add Training Data</h2>
+      <p class="muted">Save Training Image now stores screenshots in the unlabeled data folder for prediction workflow.</p>
+      <form action="{{ url_for('train') }}" method="post" enctype="multipart/form-data">
+        <label class="field">
+          <span>Training image</span>
+          <input type="file" name="training_image" accept="image/*" required>
+        </label>
+        <label class="field">
+          <span>Label (optional)</span>
+          <input type="text" name="label" placeholder="e.g. breakout">
+        </label>
+        <button type="submit">Save Training Image</button>
+      </form>
+      <div class="training-reset">
+        <p class="muted">Need a fresh start? Reset training files, analysis output images, uploaded screenshots, backtrack history, and trained model artifacts.</p>
+        <button type="button" id="reset-training-btn" class="btn-danger">Reset All Training Data</button>
+        <p id="reset-training-status" class="muted" style="display: none;"></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Train Strategy Model</h2>
+      <p>Train from rated folders only. The popup lets you choose ranked folders (1 strong, 0.5 medium, 0 weak) and an unlabeled folder for setup prediction.</p>
+      <button type="button" id="train-feedback-btn" class="btn-primary">Train Strategy Model</button>
+      <p id="train-feedback-status" class="muted" style="display: none;"></p>
+    </section>
+    
+    <div id="loading-overlay" style="display:none;">
+        <div class="spinner"></div>
+        <p>Analyzing...</p>
+    </div>
+
+    <div id="training-upload-prompt" class="training-upload-prompt" style="display: none;">
+      <div class="training-upload-card">
+        <p class="eyebrow">Analysis Complete</p>
+        <h3>Rate Chart In Backtrack First</h3>
+        <p class="muted">Only rated charts are used for training uploads. Open Backtrack Data to rate this chart with 1, 0.5, or 0.</p>
+        <label class="field compact-field">
+          <span>Rating Workflow</span>
+          <input type="text" id="training-upload-label" placeholder="Label is set in Backtrack" disabled>
+        </label>
+        <p id="training-upload-status" class="muted" style="display: none;"></p>
+        <div class="training-upload-actions">
+          <button type="button" id="training-upload-confirm" class="btn-primary">Open Backtrack Data</button>
+          <button type="button" id="training-upload-dismiss" class="btn-secondary">Not now</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="training-select-modal" class="training-select-modal" style="display: none;">
+      <div class="training-select-card">
+        <h3>Select analyzed charts to upload</h3>
+        <p class="muted">Open and review any chart, then select which ones to upload.</p>
+        <div id="training-select-list" class="training-select-list"></div>
+        <div class="training-select-actions">
+          <button type="button" id="training-select-upload" class="btn-primary">Upload Selected Charts</button>
+          <button type="button" id="training-select-cancel" class="btn-secondary">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="train-workflow-modal" class="training-select-modal" style="display: none;">
+      <div class="training-select-card train-workflow-card">
+        <h3>Train From Rated Folders</h3>
+        <p class="muted">Only rated charts are used for training. Select ranked folders and choose which unlabeled folder to predict from.</p>
+        <p class="muted">Need to rate charts first? <a href="{{ url_for('backtrack') }}" target="_blank" rel="noopener">Open Backtrack Data</a>.</p>
+
+        <div class="train-workflow-section">
+          <h4>Rated Folders</h4>
+          <div id="rated-folder-list" class="rated-folder-list"></div>
+        </div>
+
+        <div class="train-workflow-section">
+          <label class="field compact-field">
+            <span>Unlabeled Folder For Prediction</span>
+            <select id="unlabeled-folder-select"></select>
+          </label>
+          <label class="approval-checkbox">
+            <input type="checkbox" id="run-unlabeled-prediction" checked>
+            <span>Predict setups from unlabeled screenshots after training</span>
+          </label>
+        </div>
+
+        <p id="train-workflow-status" class="muted" style="display: none;"></p>
+        <div id="train-workflow-predictions" class="train-workflow-predictions" style="display: none;"></div>
+
+        <div class="training-select-actions">
+          <button type="button" id="train-workflow-run" class="btn-primary">Run Training Workflow</button>
+          <button type="button" id="train-workflow-close" class="btn-secondary">Close</button>
+        </div>
+      </div>
+    </div>
+
+    <section class="card">
+      <h2>Recent Activity</h2>
+      <div class="split">
+        <div>
+          <h3>Latest Analyses</h3>
+          {% if recent_outputs %}
+            <div class="thumbs">
+              {% for item in recent_outputs %}
+                <a href="{{ item.url }}" target="_blank" class="thumb thumb-link" title="Open analyzed chart {{ item.name }}">
+                  <div class="thumb-image-wrap">
+                    <img src="{{ item.url }}" alt="{{ item.name }}">
+                    <div class="thumb-overlay">
+                      <span>Open Chart</span>
+                    </div>
+                  </div>
+                  <span>{{ item.name }}</span>
+                </a>
+              {% endfor %}
+            </div>
+          {% else %}
+            <p class="muted">No analysis outputs yet.</p>
+          {% endif %}
+        </div>
+        <div>
+          <h3>Training Samples</h3>
+          {% if recent_training %}
+            <ul class="list">
+              {% for item in recent_training %}
+                <li>
+                  <a href="{{ item.url }}" target="_blank">{{ item.name }}</a>
+                  <span class="pill">{{ item.label }}</span>
+                </li>
+              {% endfor %}
+            </ul>
+          {% else %}
+            <p class="muted">No training images saved yet.</p>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+    </div>
+  </div>
+
+<script>
+const MAX_FILES = 3;
+let selectedFiles = [];
+
+const dragDropZone = document.getElementById('drag-drop-zone');
+const fileInput = document.getElementById('file-input');
+const uploadsGrid = document.getElementById('uploads-grid');
+const uploadActions = document.getElementById('upload-actions');
+const clearUploadsBtn = document.getElementById('clear-uploads');
+const analyzeAllBtn = document.getElementById('analyze-all');
+const resultDiv = document.getElementById('analysis-result');
+const resultHeader = document.getElementById('result-header');
+const resultMeta = document.getElementById('result-meta');
+const resultImage = document.getElementById('result-image');
+const resultTrainingBadge = document.getElementById('result-training-badge');
+const analysisConfluence = document.getElementById('analysis-confluence');
+const analysisConfluenceSummary = document.getElementById('analysis-confluence-summary');
+const analysisConfluenceList = document.getElementById('analysis-confluence-list');
+const analysisResultsGrid = document.getElementById('analysis-results-grid');
+const loadingOverlay = document.getElementById('loading-overlay');
+const analyzeUrl = "{{ url_for('analyze') }}";
+const compareUrl = "{{ url_for('compare') }}";
+const trainFeedbackUrl = "{{ url_for('train_feedback') }}";
+const trainingWorkflowOptionsUrl = "{{ url_for('training_workflow_options') }}";
+const trainRatedWorkflowUrl = "{{ url_for('train_rated_workflow') }}";
+const resetTrainingUrl = "{{ url_for('reset_training_data') }}";
+const saveAnalysisTrainingUrl = "{{ url_for('save_analysis_training') }}";
+const mtfAnalyzeUrl = "{{ url_for('analyze_mtf') }}";
+const saveMtfNoSetupUrl = "{{ url_for('save_mtf_no_setup') }}";
+const backtrackUrl = "{{ url_for('backtrack') }}";
+const trainFeedbackBtn = document.getElementById('train-feedback-btn');
+const trainFeedbackStatus = document.getElementById('train-feedback-status');
+const resetTrainingBtn = document.getElementById('reset-training-btn');
+const resetTrainingStatus = document.getElementById('reset-training-status');
+const analysisNotes = document.getElementById('analysis-notes');
+const trainingUploadPrompt = document.getElementById('training-upload-prompt');
+const trainingUploadLabel = document.getElementById('training-upload-label');
+const trainingUploadStatus = document.getElementById('training-upload-status');
+const trainingUploadConfirm = document.getElementById('training-upload-confirm');
+const trainingUploadDismiss = document.getElementById('training-upload-dismiss');
+const trainingSelectModal = document.getElementById('training-select-modal');
+const trainingSelectList = document.getElementById('training-select-list');
+const trainingSelectUpload = document.getElementById('training-select-upload');
+const trainingSelectCancel = document.getElementById('training-select-cancel');
+const trainWorkflowModal = document.getElementById('train-workflow-modal');
+const ratedFolderList = document.getElementById('rated-folder-list');
+const unlabeledFolderSelect = document.getElementById('unlabeled-folder-select');
+const runUnlabeledPrediction = document.getElementById('run-unlabeled-prediction');
+const trainWorkflowStatus = document.getElementById('train-workflow-status');
+const trainWorkflowPredictions = document.getElementById('train-workflow-predictions');
+const trainWorkflowRun = document.getElementById('train-workflow-run');
+const trainWorkflowClose = document.getElementById('train-workflow-close');
+const mtfToggleBtn = document.getElementById('mtf-toggle');
+const mtfPanel = document.getElementById('mtf-panel');
+const mtfLtfInput = document.getElementById('mtf-ltf');
+const mtfHtfInput = document.getElementById('mtf-htf');
+const mtfRunBtn = document.getElementById('mtf-run');
+const mtfClearBtn = document.getElementById('mtf-clear');
+const mtfStatus = document.getElementById('mtf-status');
+
+let lastAnalyses = [];
+let trainingWorkflowOptions = null;
+
+// Click to select files
+dragDropZone.addEventListener('click', () => fileInput.click());
+
+// Drag and drop
+dragDropZone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dragDropZone.classList.add('dragover');
+});
+
+dragDropZone.addEventListener('dragleave', () => {
+    dragDropZone.classList.remove('dragover');
+});
+
+dragDropZone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dragDropZone.classList.remove('dragover');
+    handleFiles(e.dataTransfer.files);
+});
+
+// File input change
+fileInput.addEventListener('change', (e) => {
+    handleFiles(e.target.files);
+});
+
+function handleFiles(newFiles) {
+    const filesArray = Array.from(newFiles);
+    let added = 0;
+    filesArray.forEach((file) => {
+      // Prevent duplicate chart selection by name
+      if (selectedFiles.some(f => f.name === file.name)) {
+        alert(`You have already selected the chart: ${file.name}`);
+        return;
+      }
+      if (selectedFiles.length < MAX_FILES) {
+        selectedFiles.push(file);
+        added++;
+      }
+    });
+    if (selectedFiles.length > MAX_FILES) {
+      selectedFiles = selectedFiles.slice(0, MAX_FILES);
+      alert(`Maximum ${MAX_FILES} images allowed!`);
+    }
+    renderUploads();
+    updateActions();
+    fileInput.value = '';
+}
+
+function renderUploads() {
+    uploadsGrid.innerHTML = '';
+    
+    selectedFiles.forEach((file, index) => {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            const uploadItem = document.createElement('div');
+            uploadItem.className = 'upload-item';
+            uploadItem.innerHTML = `
+                <div class="upload-item-preview">
+                    <img src="${e.target.result}" alt="Preview ${index + 1}">
+                    <button type="button" class="remove-btn" data-index="${index}">×</button>
+                </div>
+                <span class="upload-item-label">#${index + 1}</span>
+            `;
+            uploadsGrid.appendChild(uploadItem);
+        };
+        reader.readAsDataURL(file);
+    });
+
+    // Attach remove handlers
+    document.querySelectorAll('.remove-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.preventDefault();
+            const index = parseInt(btn.getAttribute('data-index'));
+            selectedFiles.splice(index, 1);
+            renderUploads();
+            updateActions();
+        });
+    });
+}
+
+function updateActions() {
+    if (selectedFiles.length > 0) {
+      uploadActions.style.display = 'flex';
+      // Disable upload button if 3 images selected
+      analyzeAllBtn.disabled = selectedFiles.length === MAX_FILES;
+    } else {
+      uploadActions.style.display = 'none';
+      resultDiv.style.display = 'none';
+      resultMeta.style.display = 'none';
+      hideTrainingUploadPrompt();
+      analysisResultsGrid.style.display = 'none';
+      analysisResultsGrid.innerHTML = '';
+      analyzeAllBtn.disabled = false;
+    }
+}
+
+function hideTrainingUploadPrompt() {
+  trainingUploadPrompt.style.display = 'none';
+  trainingUploadStatus.style.display = 'none';
+  trainingUploadStatus.textContent = '';
+}
+
+function openTrainingSelectModal(analyses) {
+  trainingSelectList.innerHTML = '';
+
+  analyses.forEach((analysis, index) => {
+    const card = document.createElement('label');
+    card.className = 'training-select-item';
+
+    const imageUrl = analysis.output_url || analysis.new_image_url || '';
+    const title = analysis.prompt_comparison
+      ? `Similarity Match ${index + 1}`
+      : `Setup ${index + 1}`;
+
+    const metaParts = [];
+    if (analysis.similarity !== undefined && analysis.similarity !== null) {
+      metaParts.push(`Similarity ${analysis.similarity}%`);
+    }
+    if (analysis.entry_signal) {
+      metaParts.push(`Signal ${analysis.entry_signal}`);
+    }
+    if (analysis.strategy) {
+      metaParts.push(`Strategy ${analysis.strategy}`);
+    }
+
+    card.innerHTML = `
+      <input type="checkbox" class="training-select-checkbox" data-index="${index}" checked>
+      <div class="training-select-thumb-wrap">
+        <img src="${imageUrl}" alt="${title}" class="training-select-thumb">
+      </div>
+      <div class="training-select-meta">
+        <strong>${title}</strong>
+        <span>${metaParts.join(' | ')}</span>
+        <a href="${imageUrl}" target="_blank">View chart</a>
+      </div>
+    `;
+
+    trainingSelectList.appendChild(card);
+  });
+
+  trainingSelectModal.style.display = 'flex';
+}
+
+function closeTrainingSelectModal() {
+  trainingSelectModal.style.display = 'none';
+  trainingSelectList.innerHTML = '';
+}
+
+function closeTrainWorkflowModal() {
+  if (trainWorkflowModal) {
+    trainWorkflowModal.style.display = 'none';
+  }
+}
+
+function renderTrainWorkflowPredictions(predictions) {
+  if (!trainWorkflowPredictions) {
+    return;
+  }
+
+  const items = Array.isArray(predictions) ? predictions : [];
+  trainWorkflowPredictions.innerHTML = '';
+
+  if (items.length === 0) {
+    trainWorkflowPredictions.style.display = 'none';
+    return;
+  }
+
+  items.forEach((item, index) => {
+    const card = document.createElement('article');
+    card.className = 'train-prediction-item';
+
+    const meta = [];
+    if (item.similarity !== null && item.similarity !== undefined) {
+      meta.push(`Similarity ${item.similarity}%`);
+    }
+    if (item.entry_level !== null && item.entry_level !== undefined) {
+      meta.push(`Entry Level ${item.entry_level}`);
+    }
+    if (item.entry_signal) {
+      meta.push(`Signal ${item.entry_signal}`);
+    }
+
+    const imageUrl = item.output_url || item.original_url || '';
+    const escapedName = item.name || `Screenshot ${index + 1}`;
+
+    card.innerHTML = `
+      <div class="train-prediction-header">
+        <strong>${escapedName}</strong>
+        ${imageUrl ? `<a href="${imageUrl}" target="_blank" rel="noopener">Open</a>` : ''}
+      </div>
+      ${imageUrl ? `<img src="${imageUrl}" alt="Predicted setup ${index + 1}">` : ''}
+      <p class="train-prediction-meta">${meta.join(' | ') || 'Prediction metadata unavailable.'}</p>
+      <p class="train-prediction-note">${item.strategy || 'No strategy prediction'}${item.confluence_summary ? ` | ${item.confluence_summary}` : ''}</p>
+    `;
+
+    trainWorkflowPredictions.appendChild(card);
+  });
+
+  trainWorkflowPredictions.style.display = 'grid';
+}
+
+function renderTrainingWorkflowOptions(options) {
+  if (!ratedFolderList || !unlabeledFolderSelect) {
+    return;
+  }
+
+  ratedFolderList.innerHTML = '';
+  unlabeledFolderSelect.innerHTML = '';
+
+  const ratedFolders = Array.isArray(options?.rated_folders) ? options.rated_folders : [];
+  const defaultSelected = new Set(Array.isArray(options?.default_rated_selection) ? options.default_rated_selection : []);
+
+  ratedFolders.forEach((folder) => {
+    const row = document.createElement('label');
+    row.className = 'rated-folder-item';
+
+    const disabled = Number(folder.count || 0) === 0;
+    const checked = defaultSelected.has(folder.key) && !disabled;
+
+    row.innerHTML = `
+      <input type="checkbox" class="rated-folder-checkbox" value="${folder.key}" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''}>
+      <div class="rated-folder-meta">
+        <strong>${folder.title} (${folder.rating})</strong>
+        <span>${folder.relative_path}</span>
+      </div>
+      <span class="pill">${folder.count} file${Number(folder.count) === 1 ? '' : 's'}</span>
+    `;
+
+    ratedFolderList.appendChild(row);
+  });
+
+  const unlabeledFolders = Array.isArray(options?.unlabeled_folders) ? options.unlabeled_folders : [];
+  const defaultUnlabeled = options?.default_unlabeled_source || 'uploads';
+
+  unlabeledFolders.forEach((folder) => {
+    const option = document.createElement('option');
+    option.value = folder.key;
+    option.textContent = `${folder.title} (${folder.count} files)`;
+    if (folder.key === defaultUnlabeled) {
+      option.selected = true;
+    }
+    unlabeledFolderSelect.appendChild(option);
+  });
+}
+
+async function openTrainWorkflowModal() {
+  if (!trainWorkflowModal || !trainWorkflowStatus) {
+    return;
+  }
+
+  trainWorkflowStatus.textContent = 'Loading rated folders...';
+  trainWorkflowStatus.style.display = 'block';
+  trainWorkflowStatus.className = 'muted';
+  trainWorkflowPredictions.style.display = 'none';
+  trainWorkflowPredictions.innerHTML = '';
+
+  if (!trainingWorkflowOptions) {
+    const response = await fetch(trainingWorkflowOptionsUrl, { method: 'GET' });
+    const payload = await response.json();
+    if (!response.ok || payload.error) {
+      throw new Error(payload.error || 'Failed to load training workflow options.');
+    }
+    trainingWorkflowOptions = payload;
+  }
+
+  renderTrainingWorkflowOptions(trainingWorkflowOptions);
+  trainWorkflowStatus.textContent = 'Select folders and run training.';
+  trainWorkflowStatus.style.display = 'block';
+  trainWorkflowModal.style.display = 'flex';
+}
+
+function showTrainingUploadPrompt(data) {
+  const normalized = Array.isArray(data)
+    ? data.filter((item) => item && item.log_id)
+    : (data && data.log_id ? [data] : []);
+
+  if (normalized.length === 0) {
+    hideTrainingUploadPrompt();
+    return;
+  }
+
+  lastAnalyses = normalized;
+  trainingUploadLabel.value = '';
+  trainingUploadStatus.textContent = 'Only rated charts are uploaded. Please rate charts in Backtrack Data first.';
+  trainingUploadStatus.style.display = 'block';
+  trainingUploadConfirm.textContent = 'Open Backtrack Data';
+  trainingUploadPrompt.style.display = 'block';
+}
+
+async function saveAnalysisToTraining(analysisData, options = {}) {
+  const labelValue = (options.label || '').trim();
+  const sourceKind = options.sourceKind || analysisData.training_source_kind || 'annotated';
+
+  try {
+    const response = await fetch(saveAnalysisTrainingUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        log_id: analysisData.log_id,
+        label: labelValue,
+        source_kind: sourceKind
+      })
+    });
+
+    const data = await response.json();
+    return {
+      ok: response.ok && !data.error,
+      data,
+    };
+  } catch (error) {
+    console.error('Save analyzed chart error:', error);
+    return {
+      ok: false,
+      data: { error: 'Upload failed. Check console for details.' }
+    };
+  }
+}
+
+async function uploadAnalysesToTraining(analyses) {
+  if (!analyses || analyses.length === 0) {
+    return { success: 0, failed: 0, errors: ['No analyzed charts available.'] };
+  }
+
+  const labelOverride = trainingUploadLabel.value.trim();
+  let success = 0;
+  let failed = 0;
+  const errors = [];
+
+  for (const analysis of analyses) {
+    const uploadResult = await saveAnalysisToTraining(analysis, {
+      label: labelOverride || analysis.training_label_suggestion || '',
+      sourceKind: analysis.training_source_kind || 'annotated',
+    });
+
+    if (uploadResult.ok) {
+      success += 1;
+    } else {
+      failed += 1;
+      errors.push(uploadResult.data.error || 'Upload to training failed.');
+    }
+  }
+
+  return { success, failed, errors };
+}
+
+function renderAnalysisSetups(results) {
+  analysisResultsGrid.innerHTML = '';
+
+  if (!Array.isArray(results) || results.length === 0) {
+    analysisResultsGrid.style.display = 'none';
+    return;
+  }
+
+  results.forEach((data, index) => {
+    const card = document.createElement('article');
+    card.className = 'analysis-setup-card';
+
+    const title = data.prompt_comparison
+      ? `Similarity Match ${index + 1}`
+      : `Trading Setup ${index + 1}`;
+
+    const imageUrl = data.output_url || data.new_image_url || '';
+    const confluenceText = data.confluence_summary || 'Confluence data unavailable.';
+
+    const metaParts = [];
+    if (data.similarity !== undefined && data.similarity !== null) {
+      metaParts.push(`Similarity ${data.similarity}%`);
+    }
+    if (data.entry_level !== undefined && data.entry_level !== null) {
+      metaParts.push(`Entry Level ${data.entry_level}`);
+    }
+    if (data.entry_signal) {
+      metaParts.push(`Signal ${data.entry_signal}`);
+    }
+    if (data.strategy) {
+      metaParts.push(`Strategy ${data.strategy}`);
+    }
+
+    card.innerHTML = `
+      <div class="analysis-setup-header">
+        <h4>${title}</h4>
+        <a href="${imageUrl}" target="_blank">View</a>
+      </div>
+      <img src="${imageUrl}" alt="${title}">
+      <p class="analysis-setup-meta">${metaParts.join(' | ')}</p>
+      <p class="analysis-setup-confluence">${confluenceText}</p>
+    `;
+
+    analysisResultsGrid.appendChild(card);
+  });
+
+  analysisResultsGrid.style.display = 'grid';
+}
+
+function renderConfluence(items, summary) {
+  analysisConfluenceList.innerHTML = '';
+  const normalizedItems = Array.isArray(items) ? items : [];
+
+  if (normalizedItems.length === 0 && !summary) {
+    analysisConfluence.style.display = 'none';
+    analysisConfluenceSummary.style.display = 'none';
+    analysisConfluenceSummary.textContent = '';
+    return;
+  }
+
+  analysisConfluence.style.display = 'block';
+
+  if (summary) {
+    analysisConfluenceSummary.textContent = summary;
+    analysisConfluenceSummary.style.display = 'block';
+    if (!analysisNotes.value.trim()) {
+      analysisNotes.value = summary;
+    }
+  } else {
+    analysisConfluenceSummary.textContent = '';
+    analysisConfluenceSummary.style.display = 'none';
+  }
+
+  normalizedItems.forEach((item) => {
+    const chip = document.createElement('div');
+    chip.className = 'confluence-chip';
+    chip.innerHTML = `
+      <span>${item.label}</span>
+      <strong>${item.value}</strong>
+    `;
+    analysisConfluenceList.appendChild(chip);
+  });
+}
+
+function renderMtfResult(data) {
+  if (data.no_setup) {
+    resultHeader.textContent = 'Multi-Timeframe Analysis: No Trading Setup';
+  } else {
+    resultHeader.textContent = 'Multi-Timeframe Analysis';
+  }
+
+  const metaParts = [];
+  if (data.mtf_bias) {
+    metaParts.push(`HTF bias ${data.mtf_bias}`);
+  }
+  if (data.mtf_strategy) {
+    metaParts.push(`Strategy ${data.mtf_strategy}`);
+  }
+  if (data.mtf_probability !== undefined && data.mtf_probability !== null) {
+    const confidence = Math.round(Number(data.mtf_probability) * 100);
+    if (!Number.isNaN(confidence)) {
+      metaParts.push(`Confidence ${confidence}%`);
+    }
+  }
+
+  if (metaParts.length > 0) {
+    resultMeta.textContent = metaParts.join(' | ');
+    resultMeta.style.display = 'block';
+  } else {
+    resultMeta.textContent = '';
+    resultMeta.style.display = 'none';
+  }
+
+  renderConfluence(data.confluence_items, data.confluence_summary);
+
+  if (data.output_url) {
+    resultImage.src = data.output_url;
+    resultImage.style.display = 'block';
+  } else {
+    resultImage.style.display = 'none';
+  }
+
+  analysisResultsGrid.style.display = 'none';
+  analysisResultsGrid.innerHTML = '';
+  resultDiv.style.display = 'block';
+
+  if (data.no_setup) {
+    resultTrainingBadge.style.display = 'none';
+    hideTrainingUploadPrompt();
+  } else if (data.log_id) {
+    resultTrainingBadge.textContent = 'Rate in Backtrack before training upload';
+    resultTrainingBadge.style.display = 'inline-flex';
+    showTrainingUploadPrompt([data]);
+  } else {
+    resultTrainingBadge.style.display = 'none';
+    hideTrainingUploadPrompt();
+  }
+}
+
+async function saveNoSetupMtfToBacktrack(data) {
+  try {
+    const response = await fetch(saveMtfNoSetupUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ltf_filename: data.ltf_filename,
+        notes: data.no_setup_reason || 'No trading setup identified from multi-timeframe analysis.',
+        rule_data: data.rule_data || {},
+      }),
+    });
+
+    const payload = await response.json();
+    if (!response.ok || payload.error) {
+      return {
+        ok: false,
+        message: payload.error || 'Failed to save unplotted chart.',
+      };
+    }
+
+    return {
+      ok: true,
+      message: payload.message || 'Saved unplotted chart to backtrack data.',
+      logId: payload.log_id,
+    };
+  } catch (error) {
+    console.error('Save no-setup chart error:', error);
+    return {
+      ok: false,
+      message: 'Failed to save unplotted chart. Check console for details.',
+    };
+  }
+}
+
+if (mtfToggleBtn) {
+  mtfToggleBtn.addEventListener('click', () => {
+    if (!mtfPanel) {
+      return;
+    }
+    mtfPanel.style.display = mtfPanel.style.display === 'none' ? 'grid' : 'none';
+  });
+}
+
+if (mtfClearBtn) {
+  mtfClearBtn.addEventListener('click', () => {
+    if (mtfLtfInput) {
+      mtfLtfInput.value = '';
+    }
+    if (mtfHtfInput) {
+      mtfHtfInput.value = '';
+    }
+    if (mtfStatus) {
+      mtfStatus.textContent = '';
+      mtfStatus.style.display = 'none';
+    }
+  });
+}
+
+if (mtfRunBtn) {
+  mtfRunBtn.addEventListener('click', async () => {
+    if (!mtfLtfInput?.files?.length || !mtfHtfInput?.files?.length) {
+      if (mtfStatus) {
+        mtfStatus.textContent = 'Please upload both LTF and HTF screenshots.';
+        mtfStatus.style.display = 'block';
+      }
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('ltf_screenshot', mtfLtfInput.files[0]);
+    formData.append('htf_screenshot', mtfHtfInput.files[0]);
+
+    if (mtfStatus) {
+      mtfStatus.textContent = 'Running multi-timeframe analysis...';
+      mtfStatus.style.display = 'block';
+    }
+    mtfRunBtn.disabled = true;
+    loadingOverlay.style.display = 'flex';
+
+    try {
+      const response = await fetch(mtfAnalyzeUrl, {
+        method: 'POST',
+        body: formData
+      });
+      const data = await response.json();
+
+      loadingOverlay.style.display = 'none';
+      mtfRunBtn.disabled = false;
+
+      if (!response.ok || data.error) {
+        if (mtfStatus) {
+          mtfStatus.textContent = data.error || 'Multi-timeframe analysis failed.';
+          mtfStatus.style.display = 'block';
+        }
+        return;
+      }
+
+      if (mtfStatus) {
+        mtfStatus.textContent = 'Multi-timeframe analysis complete.';
+        mtfStatus.style.display = 'block';
+      }
+
+      renderMtfResult(data);
+
+      if (data.no_setup) {
+        const shouldSaveNoSetup = confirm('No trading setup found inside chart. Do you want to save this unplotted chart to Backtrack Data?');
+        if (shouldSaveNoSetup) {
+          const saveResult = await saveNoSetupMtfToBacktrack(data);
+          if (mtfStatus) {
+            mtfStatus.textContent = saveResult.message;
+            mtfStatus.style.display = 'block';
+          }
+        }
+      }
+    } catch (error) {
+      loadingOverlay.style.display = 'none';
+      mtfRunBtn.disabled = false;
+      if (mtfStatus) {
+        mtfStatus.textContent = 'Multi-timeframe analysis failed. Check the console.';
+        mtfStatus.style.display = 'block';
+      }
+      console.error('MTF analysis error:', error);
+    }
+  });
+}
+
+clearUploadsBtn.addEventListener('click', () => {
+    selectedFiles = [];
+    renderUploads();
+    updateActions();
+    fileInput.value = '';
+});
+
+analyzeAllBtn.addEventListener('click', async () => {
+    if (selectedFiles.length === 0) return;
+
+    loadingOverlay.style.display = 'flex';
+    resultDiv.style.display = 'none';
+
+    const notes = document.getElementById('analysis-notes').value;
+
+    try {
+        const batchResults = [];
+        const forceAnalyze = selectedFiles.length > 1;
+
+        for (const file of selectedFiles) {
+          const formData = new FormData();
+          formData.append('screenshot', file);
+          formData.append('notes', notes);
+          if (forceAnalyze) {
+            formData.append('force_analyze', 'true');
+          }
+
+          const response = await fetch(analyzeUrl, {
+            method: 'POST',
+            body: formData
+          });
+          const data = await response.json();
+
+          if (!response.ok || data.error) {
+            alert(`Error analyzing ${file.name}: ${data.error || 'Request failed.'}`);
+            continue;
+          }
+
+          batchResults.push(data);
+        }
+
+        loadingOverlay.style.display = 'none';
+
+        if (batchResults.length === 0) {
+          return;
+        }
+
+        if (batchResults.length === 1 && batchResults[0].prompt_comparison) {
+          const data = batchResults[0];
+          resultHeader.textContent = `Similarity Match Found: ${data.similarity}%`;
+          resultTrainingBadge.textContent = 'Rate in Backtrack before training upload';
+          resultMeta.textContent = 'A similar chart was found. You can compare first or upload this chart to training.';
+          resultMeta.style.display = 'block';
+          renderConfluence(data.confluence_items, data.confluence_summary);
+          resultImage.src = data.output_url || data.new_image_url;
+          resultImage.style.display = 'block';
+          analysisResultsGrid.style.display = 'none';
+          analysisResultsGrid.innerHTML = '';
+          resultDiv.style.display = 'block';
+          resultTrainingBadge.style.display = data.log_id ? 'inline-flex' : 'none';
+          hideTrainingUploadPrompt();
+          lastAnalyses = data.log_id ? [data] : [];
+
+          const userResponse = confirm(`Found a similar setup with ${data.similarity}% similarity. Do you want to compare them?`);
+          if (userResponse) {
+            if (data.log_id) {
+              const openRating = confirm('Only rated charts are used for training. Open Backtrack Data now to rate this chart?');
+              if (openRating) {
+                window.open(backtrackUrl, '_blank', 'noopener');
+              }
+            }
+
+            const compare = new URL(compareUrl, window.location.origin);
+            compare.searchParams.set('new_image', data.compare_new_image_url || data.output_url || data.new_image_url);
+            compare.searchParams.set('similar_image', data.similar_image_url);
+            window.location.href = compare.toString();
+          }
+          return;
+        }
+
+        const firstResult = batchResults[0];
+        resultHeader.textContent = `Analysis Complete: ${batchResults.length} chart${batchResults.length > 1 ? 's' : ''} processed`;
+        resultTrainingBadge.textContent = 'Rate in Backtrack before training upload';
+
+        const headerMeta = [];
+        if (batchResults.length === 1) {
+          if (firstResult.predicted_win_rate !== null && firstResult.predicted_win_rate !== undefined) {
+            headerMeta.push(`Predicted win rate ${firstResult.predicted_win_rate}%`);
+          }
+          if (firstResult.entry_signal) {
+            headerMeta.push(`Signal ${firstResult.entry_signal}`);
+          }
+          if (firstResult.strategy) {
+            headerMeta.push(`Strategy ${firstResult.strategy}`);
+          }
+        } else {
+          headerMeta.push('Trading setups generated for all selected charts.');
+        }
+
+        if (headerMeta.length > 0) {
+          resultMeta.textContent = headerMeta.join(' | ');
+          resultMeta.style.display = 'block';
+        } else {
+          resultMeta.textContent = '';
+          resultMeta.style.display = 'none';
+        }
+
+        renderConfluence(firstResult.confluence_items, firstResult.confluence_summary);
+        renderAnalysisSetups(batchResults);
+
+        if (batchResults.length > 1) {
+          resultImage.style.display = 'none';
+        } else {
+          resultImage.src = firstResult.output_url || firstResult.new_image_url || '';
+          resultImage.style.display = 'block';
+        }
+
+        resultDiv.style.display = 'block';
+        const validAnalyses = batchResults.filter((item) => item && item.log_id);
+        resultTrainingBadge.style.display = validAnalyses.length > 0 ? 'inline-flex' : 'none';
+        showTrainingUploadPrompt(validAnalyses);
+
+    } catch (error) {
+        loadingOverlay.style.display = 'none';
+        hideTrainingUploadPrompt();
+        alert('An unexpected error occurred. Please check the console.');
+        console.error('Error:', error);
+    }
+});
+
+if (trainingUploadDismiss) {
+  trainingUploadDismiss.addEventListener('click', () => {
+    hideTrainingUploadPrompt();
+    closeTrainingSelectModal();
+  });
+}
+
+if (trainingUploadConfirm) {
+  trainingUploadConfirm.addEventListener('click', () => {
+    window.location.href = backtrackUrl;
+  });
+}
+
+if (trainingSelectCancel) {
+  trainingSelectCancel.addEventListener('click', () => {
+    closeTrainingSelectModal();
+  });
+}
+
+if (trainingSelectUpload) {
+  trainingSelectUpload.addEventListener('click', async () => {
+    const selectedIndexes = Array.from(document.querySelectorAll('.training-select-checkbox'))
+      .filter((checkbox) => checkbox.checked)
+      .map((checkbox) => Number(checkbox.dataset.index));
+
+    if (selectedIndexes.length === 0) {
+      alert('Select at least one analyzed chart to upload.');
+      return;
+    }
+
+    const selectedAnalyses = selectedIndexes
+      .map((index) => lastAnalyses[index])
+      .filter(Boolean);
+
+    trainingUploadStatus.style.display = 'block';
+    trainingUploadStatus.textContent = `Uploading ${selectedAnalyses.length} selected chart(s) to training data...`;
+    trainingSelectUpload.disabled = true;
+
+    try {
+      const summary = await uploadAnalysesToTraining(selectedAnalyses);
+      if (summary.success === 0 && summary.failed > 0) {
+        trainingUploadStatus.textContent = summary.errors.join(' | ') || 'Upload to training failed.';
+        return;
+      }
+
+      trainingUploadStatus.textContent = `Uploaded ${summary.success} selected chart(s).${summary.failed ? ` Failed: ${summary.failed}.` : ''}`;
+      resultTrainingBadge.textContent = `Saved to training: ${summary.success} chart${summary.success !== 1 ? 's' : ''}`;
+      closeTrainingSelectModal();
+      window.setTimeout(() => {
+        hideTrainingUploadPrompt();
+      }, 1800);
+    } catch (error) {
+      trainingUploadStatus.textContent = 'Upload failed. Check console for details.';
+      console.error('Selected upload error:', error);
+    } finally {
+      trainingSelectUpload.disabled = false;
+    }
+  });
+}
+
+  if (trainFeedbackBtn) {
+    trainFeedbackBtn.addEventListener('click', async () => {
+      trainFeedbackBtn.disabled = true;
+      trainFeedbackStatus.textContent = 'Opening training workflow...';
+      trainFeedbackStatus.style.display = 'block';
+
+      try {
+        await openTrainWorkflowModal();
+        trainFeedbackStatus.textContent = 'Training workflow opened.';
+      } catch (error) {
+        trainFeedbackStatus.textContent = `Training workflow failed to open: ${error.message || 'Unknown error.'}`;
+        console.error('Training workflow open error:', error);
+      } finally {
+        trainFeedbackBtn.disabled = false;
+      }
+    });
+  }
+
+  if (trainWorkflowClose) {
+    trainWorkflowClose.addEventListener('click', () => {
+      closeTrainWorkflowModal();
+    });
+  }
+
+  if (trainWorkflowRun) {
+    trainWorkflowRun.addEventListener('click', async () => {
+      const selectedRated = Array.from(document.querySelectorAll('.rated-folder-checkbox'))
+        .filter((checkbox) => checkbox.checked)
+        .map((checkbox) => checkbox.value);
+
+      if (selectedRated.length === 0) {
+        trainWorkflowStatus.textContent = 'Select at least one rated folder to train.';
+        trainWorkflowStatus.style.display = 'block';
+        return;
+      }
+
+      trainWorkflowRun.disabled = true;
+      trainWorkflowStatus.textContent = 'Training with selected rated folders...';
+      trainWorkflowStatus.style.display = 'block';
+      renderTrainWorkflowPredictions([]);
+
+      try {
+        const response = await fetch(trainRatedWorkflowUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            rated_labels: selectedRated,
+            unlabeled_source: unlabeledFolderSelect.value,
+            run_predictions: !!(runUnlabeledPrediction && runUnlabeledPrediction.checked),
+            prediction_limit: 24,
+          }),
+        });
+
+        const data = await response.json();
+        if (!response.ok || data.error) {
+          trainWorkflowStatus.textContent = data.error || 'Training workflow failed.';
+          return;
+        }
+
+        const trainMessage = data.train_message || 'Training complete.';
+        const predictionMessage = data.prediction_message || '';
+        trainWorkflowStatus.textContent = predictionMessage
+          ? `${trainMessage} ${predictionMessage}`
+          : trainMessage;
+
+        renderTrainWorkflowPredictions(data.predictions || []);
+      } catch (error) {
+        trainWorkflowStatus.textContent = 'Training workflow failed. Check console for details.';
+        console.error('Train workflow error:', error);
+      } finally {
+        trainWorkflowRun.disabled = false;
+      }
+    });
+  }
+
+  if (resetTrainingBtn) {
+    resetTrainingBtn.addEventListener('click', async () => {
+      const approved = confirm(
+        'This will delete training files, analysis output images, uploaded screenshots, and backtrack history, clear feature database entries, and remove trained model files. Continue?'
+      );
+
+      if (!approved) {
+        return;
+      }
+
+      resetTrainingBtn.disabled = true;
+      resetTrainingStatus.style.display = 'block';
+      resetTrainingStatus.textContent = 'Resetting training data...';
+
+      try {
+        const response = await fetch(resetTrainingUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({})
+        });
+        const data = await response.json();
+
+        if (!response.ok || data.error) {
+          const details = data.errors && Array.isArray(data.errors) && data.errors.length > 0
+            ? ` (${data.errors.join(' | ')})`
+            : '';
+          resetTrainingStatus.textContent = `${data.error || 'Reset failed.'}${details}`;
+          return;
+        }
+
+        resetTrainingStatus.textContent = data.message || 'Training data reset complete.';
+        window.setTimeout(() => {
+          window.location.reload();
+        }, 1200);
+      } catch (error) {
+        resetTrainingStatus.textContent = 'Reset failed. Check console for details.';
+        console.error('Reset error:', error);
+      } finally {
+        resetTrainingBtn.disabled = false;
+      }
+    });
+  }
+</script>
+
+</body>
+</html>

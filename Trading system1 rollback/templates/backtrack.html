@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Backtrack Analysis Log</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="container backtrack-page" id="backtrack-page">
+        <h1>Backtrack Analysis Log</h1>
+        <a href="{{ url_for('index') }}" class="btn-secondary backtrack-home-btn" title="Return to main dashboard">
+            <span aria-hidden="true">&larr;</span>
+            <span>Back to Main Page</span>
+        </a>
+        <div class="backtrack-actions">
+            <button type="button" id="toggle-select-btn" class="btn-secondary">Select Charts</button>
+            <button type="button" id="delete-selected-btn" class="btn-danger" style="display: none;" disabled>Delete Selected (0)</button>
+            <span id="delete-selected-status" class="backtrack-delete-status"></span>
+        </div>
+
+        <div class="backtrack-grid">
+            {% if logs %}
+                {% for log in logs %}
+                {% set approval = log.approval if log.approval else {} %}
+                {% set saved_to_training = approval.get('saved_to_training') %}
+                {% set saved_rating = approval.get('rating') %}
+                {% set saved_label = approval.get('label') or approval.get('chart_name') or '' %}
+                {% set is_rated = saved_rating in ['1', '0.5', '0'] %}
+                <div class="backtrack-card{% if is_rated %} rated{% endif %}{% if saved_to_training %} approved-saved{% endif %}" data-log-id="{{ log.id }}">
+                    <div class="backtrack-images">
+                        {% if is_rated %}
+                        <span class="approval-tick{% if saved_to_training %} saved{% endif %}" title="{% if saved_to_training %}Rated and saved to training{% else %}Rated chart{% endif %}">&#10003;</span>
+                        {% endif %}
+                        <label class="backtrack-select-toggle" title="Select this analyzed chart for deletion">
+                            <input type="checkbox" class="backtrack-select-checkbox" data-log-id="{{ log.id }}">
+                            <span>Select</span>
+                        </label>
+                        {% if log.annotated_image_url %}
+                        <a href="{{ log.annotated_image_url }}" target="_blank" title="View Annotated Image">
+                            <img src="{{ log.annotated_image_url }}" alt="Annotated Analysis" class="backtrack-main-img">
+                        </a>
+                        {% else %}
+                        <p>Annotated image not found.</p>
+                        {% endif %}
+
+                        {% if log.similar_image_url %}
+                        <a href="{{ log.similar_image_url }}" target="_blank" title="View Similar Chart">
+                            <img src="{{ log.similar_image_url }}" alt="Most Similar Chart" class="backtrack-thumb-img">
+                        </a>
+                        {% elif log.original_image_url %}
+                        <a href="{{ log.original_image_url }}" target="_blank" title="View Original Image">
+                            <img src="{{ log.original_image_url }}" alt="Original Screenshot" class="backtrack-thumb-img">
+                        </a>
+                        {% else %}
+                        <p>Original image not found.</p>
+                        {% endif %}
+                    </div>
+                    <div class="backtrack-info">
+                        <p><strong>Timestamp:</strong> {{ log.display_timestamp }}</p>
+                        <p><strong>Similarity Score:</strong> {{ "%.2f"|format(log.similarity|float) }}%</p>
+                        <p><strong>Entry Level:</strong> {{ log.entry_level }}</p>
+                        <p><strong>Source:</strong> {{ log.source }}</p>
+                        {% if log.predicted_win_rate is not none %}
+                        <p><strong>Predicted Win Rate:</strong> {{ "%.2f"|format(log.predicted_win_rate) }}%</p>
+                        {% endif %}
+                        {% if saved_label %}
+                        <p><strong>Saved Label:</strong> {{ saved_label }}</p>
+                        {% endif %}
+                        {% if saved_rating %}
+                        <p><strong>Saved Rating:</strong> {{ saved_rating }}</p>
+                        {% endif %}
+                        {% if log.rule_data %}
+                        <p><strong>Rule Signal:</strong> {{ log.rule_data.get('entry_signal') or 'N/A' }}</p>
+                        <p><strong>Rule Strategy:</strong> {{ log.rule_data.get('strategy') or 'N/A' }}</p>
+                        {% endif %}
+                        {% if log.compare_new_image_url and log.similar_image_url %}
+                        <p>
+                            <a href="{{ url_for('compare', new_image=log.compare_new_image_url, similar_image=log.similar_image_url) }}" class="btn-secondary" style="text-decoration: none;">Compare analyzed vs similar chart</a>
+                        </p>
+                        {% endif %}
+                        <div class="backtrack-notes">
+                            <strong>Notes:</strong>
+                            <p>{{ log.notes if log.notes else 'N/A' }}</p>
+                        </div>
+                        <form class="approval-form" data-log-id="{{ log.id }}">
+                            <label>
+                                <span>Label</span>
+                                <input type="text" name="label" value="{{ saved_label }}" placeholder="e.g. breakout pullback" required>
+                            </label>
+                            <label>
+                                <span>Training Rating</span>
+                                <select name="rating" required>
+                                    <option value="" {% if not saved_rating %}selected{% endif %}>Select 1, 0.5, or 0</option>
+                                    <option value="1" {% if saved_rating == '1' %}selected{% endif %}>1 (Strong)</option>
+                                    <option value="0.5" {% if saved_rating == '0.5' %}selected{% endif %}>0.5 (Average)</option>
+                                    <option value="0" {% if saved_rating == '0' %}selected{% endif %}>0 (Weak)</option>
+                                </select>
+                            </label>
+                            <label>
+                                <span>Image Source</span>
+                                <select name="source_kind">
+                                    <option value="annotated" {% if approval.get('source_kind') != 'original' %}selected{% endif %}>Analyzed chart</option>
+                                    <option value="original" {% if approval.get('source_kind') == 'original' %}selected{% endif %}>Original screenshot</option>
+                                </select>
+                            </label>
+                            <label class="approval-checkbox">
+                                <input type="checkbox" name="save_to_training" {% if saved_to_training or not approval %}checked{% endif %}>
+                                <span>Upload this chart to training data now</span>
+                            </label>
+                            {% if saved_to_training %}
+                            <p class="approval-saved-note">
+                                Saved to training{% if approval.get('saved_name') %}: {{ approval.get('saved_name') }}{% endif %}
+                            </p>
+                            {% endif %}
+                            <button type="submit" class="btn-secondary">Save Rating</button>
+                            <span class="approval-status"></span>
+                        </form>
+                    </div>
+                </div>
+                {% endfor %}
+            {% else %}
+                <p>No analysis logs found. Go analyze some charts!</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <script>
+        const approveUrl = "{{ url_for('approve') }}";
+        const deleteBacktrackUrl = "{{ url_for('delete_backtrack') }}";
+        const backtrackPage = document.getElementById('backtrack-page');
+        const toggleSelectBtn = document.getElementById('toggle-select-btn');
+        const deleteSelectedBtn = document.getElementById('delete-selected-btn');
+        const deleteSelectedStatus = document.getElementById('delete-selected-status');
+        const selectCheckboxes = Array.from(document.querySelectorAll('.backtrack-select-checkbox'));
+
+        function selectedLogIds() {
+            return selectCheckboxes
+                .filter((checkbox) => checkbox.checked)
+                .map((checkbox) => checkbox.dataset.logId)
+                .filter((value) => value);
+        }
+
+        function clearDeleteStatus() {
+            deleteSelectedStatus.textContent = '';
+            deleteSelectedStatus.className = 'backtrack-delete-status';
+        }
+
+        function markSelectedCards() {
+            const selected = new Set(selectedLogIds());
+            document.querySelectorAll('.backtrack-card').forEach((card) => {
+                const isSelected = selected.has(card.dataset.logId);
+                card.classList.toggle('selected', isSelected);
+            });
+        }
+
+        function syncDeleteControls() {
+            const selected = selectedLogIds();
+            const count = selected.length;
+
+            if (backtrackPage.classList.contains('select-mode')) {
+                deleteSelectedBtn.style.display = 'inline-flex';
+                deleteSelectedBtn.disabled = count === 0;
+                deleteSelectedBtn.textContent = `Delete Selected (${count})`;
+            } else {
+                deleteSelectedBtn.style.display = 'none';
+                deleteSelectedBtn.disabled = true;
+            }
+
+            markSelectedCards();
+        }
+
+        function exitSelectMode() {
+            backtrackPage.classList.remove('select-mode');
+            toggleSelectBtn.textContent = 'Select Charts';
+            selectCheckboxes.forEach((checkbox) => {
+                checkbox.checked = false;
+            });
+            clearDeleteStatus();
+            syncDeleteControls();
+        }
+
+        function enterSelectMode() {
+            backtrackPage.classList.add('select-mode');
+            toggleSelectBtn.textContent = 'Cancel Selection';
+            clearDeleteStatus();
+            syncDeleteControls();
+        }
+
+        if (toggleSelectBtn) {
+            toggleSelectBtn.addEventListener('click', () => {
+                if (backtrackPage.classList.contains('select-mode')) {
+                    exitSelectMode();
+                } else {
+                    enterSelectMode();
+                }
+            });
+        }
+
+        selectCheckboxes.forEach((checkbox) => {
+            checkbox.addEventListener('change', () => {
+                syncDeleteControls();
+            });
+        });
+
+        if (deleteSelectedBtn) {
+            deleteSelectedBtn.addEventListener('click', async () => {
+                const logIds = selectedLogIds();
+                if (logIds.length === 0) {
+                    return;
+                }
+
+                const confirmed = confirm(`Delete ${logIds.length} selected analyzed chart(s) from backtrack data? This cannot be undone.`);
+                if (!confirmed) {
+                    return;
+                }
+
+                deleteSelectedBtn.disabled = true;
+                deleteSelectedStatus.textContent = 'Deleting selected charts...';
+                deleteSelectedStatus.className = 'backtrack-delete-status';
+
+                try {
+                    const response = await fetch(deleteBacktrackUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ log_ids: logIds }),
+                    });
+
+                    const data = await response.json();
+                    if (!response.ok || data.error) {
+                        deleteSelectedStatus.textContent = data.error || 'Delete failed.';
+                        deleteSelectedStatus.className = 'backtrack-delete-status error';
+                        deleteSelectedBtn.disabled = false;
+                        return;
+                    }
+
+                    deleteSelectedStatus.textContent = `Deleted ${data.deleted_entries} chart(s). Reloading...`;
+                    deleteSelectedStatus.className = 'backtrack-delete-status success';
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 500);
+                } catch (error) {
+                    deleteSelectedStatus.textContent = 'Delete failed.';
+                    deleteSelectedStatus.className = 'backtrack-delete-status error';
+                    deleteSelectedBtn.disabled = false;
+                }
+            });
+        }
+
+        if (selectCheckboxes.length === 0 && toggleSelectBtn) {
+            toggleSelectBtn.disabled = true;
+            toggleSelectBtn.textContent = 'No Charts Available';
+        }
+
+        syncDeleteControls();
+
+        document.querySelectorAll('.approval-form').forEach((form) => {
+            form.addEventListener('submit', async (event) => {
+                event.preventDefault();
+                const status = form.querySelector('.approval-status');
+                const label = form.querySelector('[name="label"]').value.trim();
+                const rating = form.querySelector('[name="rating"]').value;
+                const sourceKind = form.querySelector('[name="source_kind"]').value;
+                const saveToTraining = form.querySelector('[name="save_to_training"]').checked;
+
+                if (!label) {
+                    status.textContent = 'Label is required.';
+                    status.className = 'approval-status error';
+                    return;
+                }
+
+                if (!rating) {
+                    status.textContent = 'Select rating 1, 0.5, or 0.';
+                    status.className = 'approval-status error';
+                    return;
+                }
+
+                status.textContent = 'Saving...';
+                status.className = 'approval-status';
+
+                try {
+                    const response = await fetch(approveUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            log_id: form.dataset.logId,
+                            label,
+                            rating,
+                            source_kind: sourceKind,
+                            save_to_training: saveToTraining,
+                        }),
+                    });
+                    const data = await response.json();
+
+                    if (!response.ok || data.error) {
+                        status.textContent = data.error || 'Save failed.';
+                        status.className = 'approval-status error';
+                        return;
+                    }
+
+                    status.textContent = data.message || 'Saved.';
+                    status.className = 'approval-status success';
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, 450);
+                } catch (error) {
+                    status.textContent = 'Save failed.';
+                    status.className = 'approval-status error';
+                }
+            });
+        });
+    </script>
+</body>
+</html>
